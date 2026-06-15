@@ -112,7 +112,9 @@ impl Session {
                     }
                     Ok(resp) => {
                         tracing::debug!("heartbeat response: {:?}", resp);
-                        let _ = ctx_clone.notifier.send(resp);
+                        if let Err(e) = ctx_clone.notifier.send(resp) {
+                            tracing::trace!(?e, "no active heartbeat watchers");
+                        }
                         ctx_clone.resp.lock().await.replace(resp);
                     }
                 }

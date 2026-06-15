@@ -56,7 +56,9 @@ impl ProxyAclHandler {
     ) -> Result<()> {
         let (src_reader, src_writer) = tokio::io::split(src);
         let src_reader = InspectReader::new(src_reader, |buf| {
-            let _ = self.handle_packet(buf);
+            if let Err(e) = self.handle_packet(buf) {
+                tracing::debug!(?e, "acl denied packet in bidirectional copy");
+            }
         });
         let mut src = tokio::io::join(src_reader, src_writer);
 

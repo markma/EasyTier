@@ -158,7 +158,7 @@ fn socket_recv_loop(
 
         let payload_len = len - ipv4_packet.get_header_length() as usize * 4;
         let id = ipv4_packet.get_identification();
-        let _ = compose_ipv4_packet(
+        if let Err(e) = compose_ipv4_packet(
             ComposeIpv4PacketArgs {
                 buf: &mut buf[..],
                 src_v4: &v.mapped_dst_ip,
@@ -178,7 +178,9 @@ fn socket_recv_loop(
                 }
                 Ok(())
             },
-        );
+        ) {
+            tracing::warn!(?e, "failed to compose icmp reply packet");
+        }
     }
 }
 
@@ -347,7 +349,7 @@ impl IcmpProxy {
         icmp_packet.set_checksum(icmp::checksum(&icmp_packet.to_immutable()));
 
         let len = buf.len() - 20;
-        let _ = compose_ipv4_packet(
+        if let Err(e) = compose_ipv4_packet(
             ComposeIpv4PacketArgs {
                 buf: &mut buf[..],
                 src_v4: src_ip,
@@ -360,16 +362,21 @@ impl IcmpProxy {
             |buf| {
                 let mut packet = ZCPacket::new_with_payload(buf);
                 packet.fill_peer_manager_hdr(src_peer_id, dst_peer_id, PacketType::Data as u8);
-                let _ = self
+                if let Err(e) = self
                     .icmp_sender
                     .lock()
                     .unwrap()
                     .as_ref()
                     .unwrap()
-                    .send(packet);
+                    .send(packet)
+                {
+                    tracing::warn!(?e, "failed to send icmp echo reply to peer");
+                }
                 Ok(())
             },
-        );
+        ) {
+            tracing::warn!(?e, "failed to compose icmp echo reply packet");
+        }
     }
 
     async fn try_handle_peer_packet(&self, packet: &ZCPacket) -> Option<()> {

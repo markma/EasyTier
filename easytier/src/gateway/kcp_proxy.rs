@@ -67,11 +67,14 @@ impl PeerPacketFilter for KcpEndpointFilter {
             return Some(packet);
         }
 
-        let _ = self
+        if let Err(e) = self
             .kcp_endpoint
             .input_sender_ref()
             .send(KcpPacket::from(packet.payload_bytes()))
-            .await;
+            .await
+        {
+            tracing::warn!(?e, "failed to send packet to kcp endpoint");
+        }
 
         None
     }
@@ -433,23 +436,27 @@ impl KcpProxyDst {
         let route = Arc::new(self.peer_manager.get_route());
         self.tasks.spawn(async move {
             while let Ok(conn) = kcp_endpoint.accept().await {
-                let stream = KcpStream::new(&kcp_endpoint, conn)
-                    .ok_or(anyhow::anyhow!("failed to create kcp stream"))
-                    .unwrap();
+                let Some(stream) = KcpStream::new(&kcp_endpoint, conn) else {
+                    tracing::warn!("failed to create kcp stream from accepted connection");
+                    continue;
+                };
 
                 let global_ctx = global_ctx.clone();
                 let proxy_entries = proxy_entries.clone();
                 let cidr_set = cidr_set.clone();
                 let route = route.clone();
                 tokio::spawn(async move {
-                    let _ = Self::handle_one_in_stream(
+                    if let Err(e) = Self::handle_one_in_stream(
                         stream,
                         global_ctx,
                         proxy_entries,
                         cidr_set,
                         route,
                     )
-                    .await;
+                    .await
+                    {
+                        tracing::warn!(?e, "kcp incoming stream handler failed");
+                    }
                 });
             }
         });

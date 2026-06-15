@@ -83,7 +83,9 @@ impl EasyTierLauncher {
 
     async fn handle_easytier_event(event: GlobalCtxEvent, data: &EasyTierData) {
         let mut events = data.events.write().unwrap();
-        let _ = data.event_subscriber.read().unwrap().send(event.clone());
+        if let Err(e) = data.event_subscriber.read().unwrap().send(event.clone()) {
+            tracing::trace!(?e, "no active event subscribers");
+        }
         events.push_front(Event {
             time: chrono::Local::now(),
             event,
@@ -404,7 +406,9 @@ impl NetworkInstance {
 
     pub fn set_tun_fd(&mut self, tun_fd: i32) {
         if let Some(launcher) = self.launcher.as_ref() {
-            let _ = launcher.data.tun_fd.0.blocking_send(Some(tun_fd));
+            if let Err(e) = launcher.data.tun_fd.0.blocking_send(Some(tun_fd)) {
+                tracing::error!(?e, "failed to send tun fd to launcher");
+            }
         }
     }
 
