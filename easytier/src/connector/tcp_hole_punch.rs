@@ -214,7 +214,9 @@ impl TcpHolePunchRpc for TcpHolePunchServer {
 
         let peer_mgr = self.peer_mgr.clone();
         self.tasks.lock().unwrap().spawn(async move {
-            let _ = try_connect_to_remote(peer_mgr, a_mapped_addr, local_port, true, 5).await;
+            if let Err(e) = try_connect_to_remote(peer_mgr, a_mapped_addr, local_port, true, 5).await {
+                tracing::warn!(?e, ?a_mapped_addr, local_port, "tcp hole punch connect attempt failed");
+            }
         });
 
         Ok(TcpHolePunchResponse {

@@ -127,13 +127,16 @@ impl WireGuardImpl {
             }
             tracing::trace!(?i, "Received from wg client");
             let dst = i.get_destination();
-            let _ = peer_mgr
+            if let Err(e) = peer_mgr
                 .send_msg_by_ip(
                     ZCPacket::new_with_payload(inner.as_ref()),
                     IpAddr::V4(dst),
                     false,
                 )
-                .await;
+                .await
+            {
+                tracing::warn!(?e, ?dst, "failed to forward wg client packet to peer");
+            }
         }
 
         if let Some(map_key) = map_key {
@@ -258,14 +261,17 @@ impl WireGuardImpl {
         // if binding to v4 unspecified, also start a listener on v6 unspecified
         if let SocketAddr::V4(v4) = &self.listener_addr {
             if v4.ip().is_unspecified() {
-                let _ = self
+                if let Err(e) = self
                     .start_listener(&SocketAddr::V6(SocketAddrV6::new(
                         Ipv6Addr::UNSPECIFIED,
                         v4.port(),
                         0,
                         0,
                     )))
-                    .await;
+                    .await
+                {
+                    tracing::warn!(?e, "failed to start wireguard v6 listener, v4 listener is still active");
+                }
             }
         };
 

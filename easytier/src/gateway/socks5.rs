@@ -572,7 +572,9 @@ impl PeerPacketFilter for Socks5Server {
                     if is_in_entries {
                         // if the packet is fragmented, no matther what the payload is, need send it to both smoltcp and kernel tun. because
                         // we cannot determine the udp port of the packet.
-                        let _ = self.packet_sender.try_send(packet.clone()).ok();
+                        if let Err(e) = self.packet_sender.try_send(packet.clone()) {
+                            tracing::debug!(?e, "socks5 packet channel full, dropping fragment");
+                        }
                     }
                     return Some(packet);
                 }
@@ -600,7 +602,9 @@ impl PeerPacketFilter for Socks5Server {
 
         tracing::trace!(?entry_key, ?ipv4, "socks5 found entry for packet from peer");
 
-        let _ = self.packet_sender.try_send(packet).ok();
+        if let Err(e) = self.packet_sender.try_send(packet) {
+            tracing::debug!(?e, "socks5 packet channel full, dropping packet");
+        }
 
         None
     }

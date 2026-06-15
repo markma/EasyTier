@@ -554,17 +554,23 @@ impl MagicDnsServerInstance {
             if !self.tun_inet.contains(&self.data.fake_ip) {
                 if let Some(tun_dev_name) = &self.data.tun_dev {
                     let ifcfg = IfConfiger {};
-                    let _ = ifcfg
+                    if let Err(e) = ifcfg
                         .remove_ipv4_route(tun_dev_name, self.data.fake_ip, 32)
-                        .await;
+                        .await
+                    {
+                        tracing::warn!(?e, "failed to remove ipv4 route during dns cleanup");
+                    }
                 }
             }
         }
 
-        let _ = self
+        if let Err(e) = self
             .peer_mgr
             .remove_nic_packet_process_pipeline(NIC_PIPELINE_NAME.to_string())
-            .await;
+            .await
+        {
+            tracing::warn!(?e, "failed to remove nic packet process pipeline during dns cleanup");
+        }
     }
 }
 

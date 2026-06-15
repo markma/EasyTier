@@ -708,7 +708,9 @@ impl PeerSession {
         let encryptor = self
             .get_encryptor(epoch, dir, true)
             .ok_or_else(|| anyhow!("no key for epoch"))?;
-        let _ = encryptor.encrypt_with_nonce(pkt, Some(nonce_bytes.as_slice()));
+        encryptor
+            .encrypt_with_nonce(pkt, Some(nonce_bytes.as_slice()))
+            .map_err(|e| anyhow!("encrypt_with_nonce failed: {:?}", e))?;
         Ok(())
     }
 

@@ -173,9 +173,12 @@ impl DirectConnectorManagerData {
 
         // ask remote to send v6 hole punch packet
         // and no matter what the result is, continue to connect
-        let _ = self
+        if let Err(e) = self
             .remote_send_v6_hole_punch_packet(dst_peer_id, &local_socket, remote_url)
-            .await;
+            .await
+        {
+            tracing::debug!(?e, "v6 hole punch request failed, continuing with direct connect");
+        }
 
         let udp_connector = UdpTunnelConnector::new(remote_url.clone());
         let remote_addr =

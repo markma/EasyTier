@@ -151,7 +151,9 @@ pub fn get_machine_id() -> uuid::Uuid {
 
     // try save to local file
     if let Ok(mut file) = std::fs::File::create(machine_id_file) {
-        let _ = file.write_all(gen_mid.to_string().as_bytes());
+        if let Err(e) = file.write_all(gen_mid.to_string().as_bytes()) {
+            tracing::warn!(?e, "failed to persist machine id to file");
+        }
     }
 
     gen_mid

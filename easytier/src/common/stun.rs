@@ -349,7 +349,10 @@ impl StunClientBuilder {
                     };
                     let data = buf[..len].to_vec();
                     tracing::trace!(?addr, ?data, "recv udp stun packet");
-                    let _ = stun_packet_sender_clone.send(StunPacket { data, addr });
+                    if let Err(e) = stun_packet_sender_clone.send(StunPacket { data, addr }) {
+                        tracing::warn!(?e, "stun packet channel full or closed");
+                        break;
+                    }
                 }
             }
             .instrument(tracing::info_span!("stun_packet_listener")),

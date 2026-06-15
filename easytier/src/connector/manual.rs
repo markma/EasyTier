@@ -183,7 +183,9 @@ impl ManualConnectorManager {
 
                         tasks.lock().unwrap().spawn(async move {
                             let reconn_ret = Self::conn_reconnect(data_clone.clone(), dead_url.clone() ).await;
-                            let _ = sender.send(reconn_ret).await;
+                            if let Err(e) = sender.send(reconn_ret).await {
+                                tracing::warn!(?e, "failed to send reconnect result");
+                            }
 
                             data_clone.reconnecting.remove(&dead_url).unwrap();
                             data_clone.connectors.insert(dead_url.clone());

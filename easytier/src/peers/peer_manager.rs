@@ -713,9 +713,13 @@ impl PeerManager {
                             || hdr.packet_type == PacketType::KcpSrc as u8
                             || hdr.packet_type == PacketType::KcpDst as u8
                         {
-                            let _ =
+                            if let Err(e) =
                                 Self::try_compress_and_encrypt(compress_algo, &encryptor, &mut ret)
-                                    .await;
+                                    .await
+                            {
+                                tracing::error!(?e, "compress and encrypt failed, dropping packet");
+                                continue;
+                            }
                         }
 
                         compress_tx_bytes_after.add(ret.buf_len() as u64);
@@ -809,7 +813,9 @@ impl PeerManager {
                 if hdr.packet_type == PacketType::Data as u8 && !hdr.is_not_send_to_tun() {
                     tracing::trace!(?packet, "send packet to nic channel");
                     // TODO: use a function to get the body ref directly for zero copy
-                    let _ = self.nic_channel.send(packet).await;
+                    if let Err(e) = self.nic_channel.send(packet).await {
+                        tracing::warn!(?e, "failed to send packet to nic channel");
+                    }
                     None
                 } else {
                     Some(packet)

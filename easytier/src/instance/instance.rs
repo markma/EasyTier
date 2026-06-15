@@ -158,7 +158,7 @@ impl NicCtxContainer {
             let token = CancellationToken::new();
             let token_clone = token.clone();
             let task = tokio::spawn(async move {
-                let _ = dns_runner.run(token_clone).await;
+                dns_runner.run(token_clone).await;
             });
             Self {
                 nic_ctx: Some(Box::new(nic_ctx)),
