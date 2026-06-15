@@ -1,11 +1,9 @@
-use rand::RngCore;
 use ring::aead::{self};
 use ring::aead::{LessSafeKey, UnboundKey};
-use zerocopy::{AsBytes, FromBytes};
 
-use crate::tunnel::packet_def::{AesGcmTail, ZCPacket, AES_GCM_ENCRYPTION_RESERVED};
+use crate::tunnel::packet_def::ZCPacket;
 
-use super::{Encryptor, Error};
+use super::{ring_aead, Encryptor, Error};
 
 #[derive(Clone)]
 pub struct AesGcmCipher {
@@ -15,6 +13,15 @@ pub struct AesGcmCipher {
 pub enum AesGcmEnum {
     AesGCM128(LessSafeKey, [u8; 16]),
     AesGCM256(LessSafeKey, [u8; 32]),
+}
+
+impl AesGcmEnum {
+    fn key(&self) -> &LessSafeKey {
+        match self {
+            AesGcmEnum::AesGCM128(key, _) => key,
+            AesGcmEnum::AesGCM256(key, _) => key,
+        }
+    }
 }
 
 impl Clone for AesGcmEnum {
@@ -52,44 +59,7 @@ impl AesGcmCipher {
 
 impl Encryptor for AesGcmCipher {
     fn decrypt(&self, zc_packet: &mut ZCPacket) -> Result<(), Error> {
-        let pm_header = zc_packet.peer_manager_header().unwrap();
-        if !pm_header.is_encrypted() {
-            return Ok(());
-        }
-
-        let payload_len = zc_packet.payload().len();
-        if payload_len < AES_GCM_ENCRYPTION_RESERVED {
-            return Err(Error::PacketTooShort(zc_packet.payload().len()));
-        }
-
-        let text_and_tag_len = payload_len - AES_GCM_ENCRYPTION_RESERVED + 16;
-
-        let aes_tail = AesGcmTail::ref_from_suffix(zc_packet.payload()).unwrap();
-        let nonce = aead::Nonce::assume_unique_for_key(aes_tail.nonce);
-
-        let rs = match &self.cipher {
-            AesGcmEnum::AesGCM128(cipher, _) => cipher.open_in_place(
-                nonce,
-                aead::Aad::empty(),
-                &mut zc_packet.mut_payload()[..text_and_tag_len],
-            ),
-            AesGcmEnum::AesGCM256(cipher, _) => cipher.open_in_place(
-                nonce,
-                aead::Aad::empty(),
-                &mut zc_packet.mut_payload()[..text_and_tag_len],
-            ),
-        };
-        if rs.is_err() {
-            return Err(Error::DecryptionFailed);
-        }
-
-        let pm_header = zc_packet.mut_peer_manager_header().unwrap();
-        pm_header.set_encrypted(false);
-        let old_len = zc_packet.buf_len();
-        zc_packet
-            .mut_inner()
-            .truncate(old_len - AES_GCM_ENCRYPTION_RESERVED);
-        Ok(())
+        ring_aead::ring_aead_decrypt(self.cipher.key(), zc_packet)
     }
 
     fn encrypt(&self, zc_packet: &mut ZCPacket) -> Result<(), Error> {
@@ -101,50 +71,7 @@ impl Encryptor for AesGcmCipher {
         zc_packet: &mut ZCPacket,
         nonce: Option<&[u8]>,
     ) -> Result<(), Error> {
-        let pm_header = zc_packet.peer_manager_header().unwrap();
-        if pm_header.is_encrypted() {
-            tracing::warn!(?zc_packet, "packet is already encrypted");
-            return Ok(());
-        }
-
-        let mut tail = AesGcmTail::default();
-        if let Some(nonce) = nonce {
-            if nonce.len() != tail.nonce.len() {
-                return Err(Error::EncryptionFailed);
-            }
-            tail.nonce.copy_from_slice(nonce);
-        } else {
-            rand::thread_rng().fill_bytes(&mut tail.nonce);
-        }
-        let nonce = aead::Nonce::assume_unique_for_key(tail.nonce);
-
-        let rs = match &self.cipher {
-            AesGcmEnum::AesGCM128(cipher, _) => cipher.seal_in_place_separate_tag(
-                nonce,
-                aead::Aad::empty(),
-                zc_packet.mut_payload(),
-            ),
-            AesGcmEnum::AesGCM256(cipher, _) => cipher.seal_in_place_separate_tag(
-                nonce,
-                aead::Aad::empty(),
-                zc_packet.mut_payload(),
-            ),
-        };
-        match rs {
-            Ok(tag) => {
-                let tag = tag.as_ref();
-                if tag.len() != 16 {
-                    return Err(Error::InvalidTag(tag.to_vec()));
-                }
-                tail.tag.copy_from_slice(tag);
-
-                let pm_header = zc_packet.mut_peer_manager_header().unwrap();
-                pm_header.set_encrypted(true);
-                zc_packet.mut_inner().extend_from_slice(tail.as_bytes());
-                Ok(())
-            }
-            Err(_) => Err(Error::EncryptionFailed),
-        }
+        ring_aead::ring_aead_encrypt(self.cipher.key(), zc_packet, nonce)
     }
 }
 

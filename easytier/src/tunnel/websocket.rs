@@ -15,7 +15,9 @@ use super::TunnelInfo;
 use crate::tunnel::insecure_tls::get_insecure_tls_client_config;
 
 use super::{
-    common::{setup_sokcet2, wait_for_connect_futures, TunnelWrapper},
+    common::{
+        create_bound_tcp_sockets, setup_sokcet2, wait_for_connect_futures, TunnelWrapper,
+    },
     insecure_tls::{get_insecure_tls_cert, init_crypto_provider},
     packet_def::{ZCPacket, ZCPacketType},
     FromUrl, IpVersion, Tunnel, TunnelConnector, TunnelError, TunnelListener,
@@ -239,29 +241,13 @@ impl WSTunnelConnector {
         addr: SocketAddr,
     ) -> Result<Box<dyn Tunnel>, super::TunnelError> {
         let futures = FuturesUnordered::new();
-
-        for bind_addr in self.bind_addrs.iter() {
-            tracing::info!(bind_addr = ?bind_addr, ?addr, "bind addr");
-
-            let socket2_socket = socket2::Socket::new(
-                socket2::Domain::for_address(addr),
-                socket2::Type::STREAM,
-                Some(socket2::Protocol::TCP),
-            )?;
-
-            if let Err(e) = setup_sokcet2(&socket2_socket, bind_addr) {
-                tracing::error!(bind_addr = ?bind_addr, ?addr, "bind addr fail: {:?}", e);
-                continue;
-            }
-
-            let socket = TcpSocket::from_std_stream(socket2_socket.into());
+        for socket in create_bound_tcp_sockets(&self.bind_addrs, addr)? {
             futures.push(Self::connect_with(
                 self.addr.clone(),
                 self.ip_version,
                 socket,
             ))
         }
-
         wait_for_connect_futures(futures).await
     }
 }

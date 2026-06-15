@@ -3,6 +3,9 @@ use std::sync::Arc;
 use crate::{common::config::EncryptionAlgorithm, tunnel::packet_def::ZCPacket};
 
 #[cfg(feature = "wireguard")]
+pub(super) mod ring_aead;
+
+#[cfg(feature = "wireguard")]
 pub mod ring_aes_gcm;
 
 #[cfg(feature = "wireguard")]
