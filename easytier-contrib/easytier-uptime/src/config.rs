@@ -2,6 +2,12 @@ use std::env;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
+fn generate_random_hex(len: usize) -> String {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    (0..len).map(|_| format!("{:02x}", rng.gen::<u8>())).collect()
+}
+
 use easytier::common::config::{ConsoleLoggerConfig, FileLoggerConfig, LoggingConfig};
 
 #[derive(Debug, Clone)]
@@ -131,9 +137,18 @@ impl AppConfig {
             enable_compression: env::var("ENABLE_COMPRESSION")
                 .map(|s| s.parse().unwrap_or(true))
                 .unwrap_or(true),
-            secret_key: env::var("SECRET_KEY").unwrap_or_else(|_| "default-secret-key".to_string()),
-            jwt_secret: env::var("JWT_SECRET").unwrap_or_else(|_| "default-jwt-secret".to_string()),
-            admin_password: env::var("ADMIN_PASSWORD").unwrap_or_else(|_| "admin123".to_string()),
+            secret_key: env::var("SECRET_KEY").unwrap_or_else(|_| {
+                eprintln!("WARNING: SECRET_KEY not set, generating a random key. Set SECRET_KEY env var in production.");
+                generate_random_hex(32)
+            }),
+            jwt_secret: env::var("JWT_SECRET").unwrap_or_else(|_| {
+                eprintln!("WARNING: JWT_SECRET not set, generating a random key. Set JWT_SECRET env var in production.");
+                generate_random_hex(32)
+            }),
+            admin_password: env::var("ADMIN_PASSWORD").unwrap_or_else(|_| {
+                eprintln!("WARNING: ADMIN_PASSWORD not set, generating a random password. Set ADMIN_PASSWORD env var in production.");
+                generate_random_hex(16)
+            }),
         };
 
         Ok(AppConfig {
@@ -189,9 +204,9 @@ impl AppConfig {
             },
             security: SecurityConfig {
                 enable_compression: true,
-                secret_key: "default-secret-key".to_string(),
-                jwt_secret: "default-jwt-secret".to_string(),
-                admin_password: "admin123".to_string(),
+                secret_key: generate_random_hex(32),
+                jwt_secret: generate_random_hex(32),
+                admin_password: generate_random_hex(16),
             },
         }
     }

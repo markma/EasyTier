@@ -49,6 +49,7 @@ tokio-util = { version = "0.7", features = ["full"] }
 tempfile = "3.8"
 
 # Additional utilities
+rand = "0.8"
 dashmap = "6.1.0"
 clap = { version = "4.0", features = ["derive"] }
 parking_lot = "0.12"

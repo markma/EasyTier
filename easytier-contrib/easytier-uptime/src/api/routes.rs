@@ -29,7 +29,23 @@ pub fn create_routes() -> Router<AppState> {
     };
 
     let cors_layer = if config.cors.enabled {
-        Some(CorsLayer::very_permissive())
+        use tower_http::cors::AllowOrigin;
+        use axum::http::{Method, HeaderName};
+        let origins: Vec<_> = config.cors.allowed_origins.iter()
+            .filter_map(|o| o.parse().ok())
+            .collect();
+        let methods: Vec<Method> = config.cors.allowed_methods.iter()
+            .filter_map(|m| m.parse().ok())
+            .collect();
+        let headers: Vec<HeaderName> = config.cors.allowed_headers.iter()
+            .filter_map(|h| h.parse().ok())
+            .collect();
+        Some(
+            CorsLayer::new()
+                .allow_origin(AllowOrigin::list(origins))
+                .allow_methods(methods)
+                .allow_headers(headers)
+        )
     } else {
         None
     };

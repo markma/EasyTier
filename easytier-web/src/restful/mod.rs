@@ -3,7 +3,7 @@ pub(crate) mod captcha;
 mod network;
 mod users;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, ops::Not, sync::Arc};
 
 use axum::http::StatusCode;
 use axum::routing::post;
@@ -132,7 +132,7 @@ impl RestfulServer {
             .get_group_permissions(auth_session.user.as_ref().unwrap())
             .await
             .unwrap();
-        println!("{:?}", perms);
+        tracing::debug!("user permissions: {:?}", perms);
         let ret = client_mgr.list_sessions().await;
         Ok(ListSessionJsonResp(ret).into())
     }
@@ -221,7 +221,7 @@ impl RestfulServer {
         let key = Key::generate();
 
         let session_layer = SessionManagerLayer::new(session_store)
-            .with_secure(false)
+            .with_secure(std::env::var("EASYTIER_INSECURE_COOKIES").is_ok().not())
             .with_expiry(Expiry::OnInactivity(Duration::days(1)))
             .with_signed(key);
 
@@ -254,7 +254,12 @@ impl RestfulServer {
             .route("/api/v1/parse-config", post(Self::handle_parse_config))
             .layer(MessagesManagerLayer)
             .layer(auth_layer)
-            .layer(tower_http::cors::CorsLayer::very_permissive())
+            .layer(
+                tower_http::cors::CorsLayer::new()
+                    .allow_origin(tower_http::cors::Any)
+                    .allow_methods([axum::http::Method::GET, axum::http::Method::POST, axum::http::Method::PUT, axum::http::Method::DELETE, axum::http::Method::OPTIONS])
+                    .allow_headers([axum::http::header::CONTENT_TYPE, axum::http::header::AUTHORIZATION])
+            )
             .layer(compression_layer);
 
         #[cfg(feature = "embed")]
