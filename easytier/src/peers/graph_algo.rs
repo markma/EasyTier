@@ -175,4 +175,115 @@ mod tests {
         assert_eq!(first_hop[&d], (b, 2)); // d is reached via b
         assert_eq!(first_hop[&e], (b, 3)); // e is reached via d
     }
+
+    #[test]
+    fn test_dijkstra_single_node() {
+        let mut graph = DiGraph::<&str, u32>::new();
+        let a = graph.add_node("a");
+
+        let (scores, first_hop) = dijkstra_with_first_hop(&graph, a, |edge| *edge.weight());
+
+        assert_eq!(scores[&a], 0);
+        assert_eq!(first_hop[&a], (a, 0));
+    }
+
+    #[test]
+    fn test_dijkstra_disconnected_graph() {
+        let mut graph = DiGraph::<&str, u32>::new();
+        let a = graph.add_node("a");
+        let b = graph.add_node("b");
+        let c = graph.add_node("c");
+
+        // a->b connected, c is disconnected
+        graph.extend_with_edges([(a, b, 1)]);
+
+        let (scores, first_hop) = dijkstra_with_first_hop(&graph, a, |edge| *edge.weight());
+
+        assert_eq!(scores[&a], 0);
+        assert_eq!(scores[&b], 1);
+        assert!(!scores.contains_key(&c));
+        assert!(!first_hop.contains_key(&c));
+    }
+
+    #[test]
+    fn test_dijkstra_prefers_shorter_path() {
+        let mut graph = DiGraph::<&str, u32>::new();
+        let a = graph.add_node("a");
+        let b = graph.add_node("b");
+        let c = graph.add_node("c");
+
+        // Direct path a->c costs 10, via b costs 3
+        graph.extend_with_edges([(a, b, 1), (b, c, 2), (a, c, 10)]);
+
+        let (scores, first_hop) = dijkstra_with_first_hop(&graph, a, |edge| *edge.weight());
+
+        assert_eq!(scores[&c], 3);
+        assert_eq!(first_hop[&c], (b, 2));
+    }
+
+    #[test]
+    fn test_dijkstra_diamond_graph() {
+        let mut graph = DiGraph::<&str, u32>::new();
+        let s = graph.add_node("s");
+        let a = graph.add_node("a");
+        let b = graph.add_node("b");
+        let t = graph.add_node("t");
+
+        // Diamond: s->a(1), s->b(2), a->t(4), b->t(1)
+        graph.extend_with_edges([(s, a, 1), (s, b, 2), (a, t, 4), (b, t, 1)]);
+
+        let (scores, first_hop) = dijkstra_with_first_hop(&graph, s, |edge| *edge.weight());
+
+        // Shortest to t: s->b->t = 3, not s->a->t = 5
+        assert_eq!(scores[&t], 3);
+        assert_eq!(first_hop[&t], (b, 2));
+    }
+
+    #[test]
+    fn test_dijkstra_self_loop_ignored() {
+        let mut graph = DiGraph::<&str, u32>::new();
+        let a = graph.add_node("a");
+        let b = graph.add_node("b");
+
+        graph.extend_with_edges([(a, a, 1), (a, b, 2)]);
+
+        let (scores, _first_hop) = dijkstra_with_first_hop(&graph, a, |edge| *edge.weight());
+
+        assert_eq!(scores[&a], 0);
+        assert_eq!(scores[&b], 2);
+    }
+
+    #[test]
+    fn test_min_scored_ordering() {
+        // MinScored is a min-heap wrapper, so smaller scores should be "greater" in Ord
+        let a = MinScored(1u32, "a");
+        let b = MinScored(2u32, "b");
+
+        // In a min-heap, the smaller value should compare as Greater
+        assert_eq!(a.cmp(&b), Ordering::Greater);
+        assert_eq!(b.cmp(&a), Ordering::Less);
+    }
+
+    #[test]
+    fn test_min_scored_equal() {
+        let a = MinScored(5u32, "x");
+        let b = MinScored(5u32, "y");
+
+        assert_eq!(a.cmp(&b), Ordering::Equal);
+        assert!(a == b);
+    }
+
+    #[test]
+    fn test_min_scored_nan_handling() {
+        let nan1 = MinScored(f64::NAN, "a");
+        let nan2 = MinScored(f64::NAN, "b");
+        let normal = MinScored(1.0f64, "c");
+
+        // NaN vs NaN => Equal
+        assert_eq!(nan1.cmp(&nan2), Ordering::Equal);
+        // NaN vs normal => NaN is ordered Less (so it sorts last in BinaryHeap)
+        assert_eq!(nan1.cmp(&normal), Ordering::Less);
+        // normal vs NaN => Greater
+        assert_eq!(normal.cmp(&nan1), Ordering::Greater);
+    }
 }
