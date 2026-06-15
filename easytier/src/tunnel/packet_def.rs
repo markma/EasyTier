@@ -751,4 +751,433 @@ mod tests {
         assert_eq!(&tcp_packet[..1], b"\x0b");
         println!("{:?}", tcp_packet);
     }
+
+    #[test]
+    fn test_peer_manager_header_encrypted_flag() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        assert!(!hdr.is_encrypted());
+
+        hdr.set_encrypted(true);
+        assert!(hdr.is_encrypted());
+
+        hdr.set_encrypted(false);
+        assert!(!hdr.is_encrypted());
+    }
+
+    #[test]
+    fn test_peer_manager_header_latency_first_flag() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        assert!(!hdr.is_latency_first());
+
+        hdr.set_latency_first(true);
+        assert!(hdr.is_latency_first());
+
+        hdr.set_latency_first(false);
+        assert!(!hdr.is_latency_first());
+    }
+
+    #[test]
+    fn test_peer_manager_header_exit_node_flag() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        assert!(!hdr.is_exit_node());
+
+        hdr.set_exit_node(true);
+        assert!(hdr.is_exit_node());
+
+        hdr.set_exit_node(false);
+        assert!(!hdr.is_exit_node());
+    }
+
+    #[test]
+    fn test_peer_manager_header_no_proxy_flag() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        assert!(!hdr.is_no_proxy());
+
+        hdr.set_no_proxy(true);
+        assert!(hdr.is_no_proxy());
+
+        hdr.set_no_proxy(false);
+        assert!(!hdr.is_no_proxy());
+    }
+
+    #[test]
+    fn test_peer_manager_header_compressed_flag() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        assert!(!hdr.is_compressed());
+
+        hdr.set_compressed(true);
+        assert!(hdr.is_compressed());
+
+        hdr.set_compressed(false);
+        assert!(!hdr.is_compressed());
+    }
+
+    #[test]
+    fn test_peer_manager_header_not_send_to_tun_flag() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        assert!(!hdr.is_not_send_to_tun());
+
+        hdr.set_not_send_to_tun(true);
+        assert!(hdr.is_not_send_to_tun());
+
+        hdr.set_not_send_to_tun(false);
+        assert!(!hdr.is_not_send_to_tun());
+    }
+
+    #[test]
+    fn test_peer_manager_header_flags_independent() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        hdr.set_encrypted(true);
+        hdr.set_latency_first(true);
+        hdr.set_exit_node(true);
+        hdr.set_no_proxy(true);
+        hdr.set_compressed(true);
+        hdr.set_not_send_to_tun(true);
+
+        assert!(hdr.is_encrypted());
+        assert!(hdr.is_latency_first());
+        assert!(hdr.is_exit_node());
+        assert!(hdr.is_no_proxy());
+        assert!(hdr.is_compressed());
+        assert!(hdr.is_not_send_to_tun());
+
+        hdr.set_encrypted(false);
+        assert!(!hdr.is_encrypted());
+        assert!(hdr.is_latency_first());
+        assert!(hdr.is_exit_node());
+        assert!(hdr.is_no_proxy());
+        assert!(hdr.is_compressed());
+        assert!(hdr.is_not_send_to_tun());
+    }
+
+    #[test]
+    fn test_peer_manager_header_kcp_src_modified() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        hdr.packet_type = PacketType::Data as u8;
+
+        assert!(!hdr.is_kcp_src_modified());
+        hdr.mark_kcp_src_modified();
+        assert!(hdr.is_kcp_src_modified());
+    }
+
+    #[test]
+    fn test_peer_manager_header_quic_src_modified() {
+        let mut hdr = PeerManagerHeader::new_zeroed();
+        hdr.packet_type = PacketType::Data as u8;
+
+        assert!(!hdr.is_quic_src_modified());
+        hdr.mark_quic_src_modified();
+        assert!(hdr.is_quic_src_modified());
+    }
+
+    #[test]
+    fn test_foreign_network_packet_header() {
+        let network_name = "test_network";
+        let dst_peer_id = 42u32;
+        let hdr = ForeignNetworkPacketHeader::new(dst_peer_id, network_name);
+
+        assert_eq!(hdr.get_dst_peer_id(), dst_peer_id);
+        assert_eq!(
+            hdr.get_header_len(),
+            std::mem::size_of::<ForeignNetworkPacketHeader>() + network_name.len()
+        );
+
+        let mut buf = vec![0u8; hdr.get_header_len()];
+        let fixed_hdr_len = std::mem::size_of::<ForeignNetworkPacketHeader>();
+        buf[..fixed_hdr_len].copy_from_slice(hdr.as_bytes());
+        let name_offset = hdr.network_name_offset.get() as usize;
+        let name_len = hdr.network_name_len.get() as usize;
+        buf[name_offset..name_offset + name_len].copy_from_slice(network_name.as_bytes());
+
+        assert_eq!(hdr.get_network_name(&buf), network_name);
+    }
+
+    #[test]
+    fn test_foreign_network_packet_header_empty_name() {
+        let network_name = "";
+        let dst_peer_id = 1u32;
+        let hdr = ForeignNetworkPacketHeader::new(dst_peer_id, network_name);
+
+        assert_eq!(hdr.get_dst_peer_id(), dst_peer_id);
+        assert_eq!(
+            hdr.get_header_len(),
+            std::mem::size_of::<ForeignNetworkPacketHeader>()
+        );
+    }
+
+    #[test]
+    fn test_compressor_tail_none_algo() {
+        let tail = CompressorTail::new(CompressorAlgo::None);
+        assert_eq!(tail.algo, 0);
+        // CompressorAlgo::None is not returned by get_algo (it only matches named algos)
+        assert!(tail.get_algo().is_none());
+    }
+
+    #[cfg(feature = "zstd")]
+    #[test]
+    fn test_compressor_tail_zstd_algo() {
+        let tail = CompressorTail::new(CompressorAlgo::ZstdDefault);
+        assert_eq!(tail.algo, 1);
+        assert_eq!(tail.get_algo(), Some(CompressorAlgo::ZstdDefault));
+    }
+
+    #[test]
+    fn test_compressor_tail_unknown_algo() {
+        let tail = CompressorTail { algo: 255 };
+        assert!(tail.get_algo().is_none());
+    }
+
+    #[test]
+    fn test_zc_packet_new_with_payload() {
+        let payload = b"test data 123";
+        let packet = ZCPacket::new_with_payload(payload);
+        assert_eq!(packet.payload(), payload);
+        assert_eq!(packet.payload_len(), payload.len());
+        assert_eq!(packet.packet_type(), ZCPacketType::NIC);
+    }
+
+    #[test]
+    fn test_zc_packet_empty_payload() {
+        let payload = b"";
+        let packet = ZCPacket::new_with_payload(payload);
+        assert_eq!(packet.payload(), b"");
+        assert_eq!(packet.payload_len(), 0);
+    }
+
+    #[test]
+    fn test_zc_packet_fill_peer_manager_hdr() {
+        let payload = b"hello";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(100, 200, PacketType::Data as u8);
+
+        let hdr = packet.peer_manager_header().unwrap();
+        assert_eq!(hdr.from_peer_id.get(), 100);
+        assert_eq!(hdr.to_peer_id.get(), 200);
+        assert_eq!(hdr.packet_type, PacketType::Data as u8);
+        assert_eq!(hdr.len.get(), payload.len() as u32);
+        assert_eq!(hdr.forward_counter, 1);
+        assert_eq!(hdr.flags, 0);
+    }
+
+    #[test]
+    fn test_zc_packet_get_peer_ids() {
+        let mut packet = ZCPacket::new_with_payload(b"data");
+        packet.fill_peer_manager_hdr(10, 20, PacketType::Ping as u8);
+
+        assert_eq!(packet.get_src_peer_id(), Some(10));
+        assert_eq!(packet.get_dst_peer_id(), Some(20));
+    }
+
+    #[test]
+    fn test_zc_packet_is_lossy() {
+        let mut packet = ZCPacket::new_with_payload(b"data");
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+        assert!(packet.is_lossy());
+
+        let mut packet2 = ZCPacket::new_with_payload(b"data");
+        packet2.fill_peer_manager_hdr(1, 2, PacketType::Ping as u8);
+        assert!(!packet2.is_lossy());
+    }
+
+    #[test]
+    fn test_zc_packet_convert_nic_to_tcp() {
+        let payload = b"convert me";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let converted = packet.convert_type(ZCPacketType::TCP);
+        assert_eq!(converted.packet_type(), ZCPacketType::TCP);
+        assert_eq!(converted.payload(), payload);
+    }
+
+    #[test]
+    fn test_zc_packet_convert_nic_to_udp() {
+        let payload = b"convert udp";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let converted = packet.convert_type(ZCPacketType::UDP);
+        assert_eq!(converted.packet_type(), ZCPacketType::UDP);
+        assert_eq!(converted.payload(), payload);
+    }
+
+    #[test]
+    fn test_zc_packet_convert_same_type_noop() {
+        let payload = b"same type";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let original_len = packet.buf_len();
+        let converted = packet.convert_type(ZCPacketType::NIC);
+        assert_eq!(converted.packet_type(), ZCPacketType::NIC);
+        assert_eq!(converted.buf_len(), original_len);
+    }
+
+    #[test]
+    fn test_zc_packet_convert_tcp_to_udp() {
+        let payload = b"tcp to udp";
+        let mut nic_packet = ZCPacket::new_with_payload(payload);
+        nic_packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let tcp_packet = nic_packet.convert_type(ZCPacketType::TCP);
+        assert_eq!(tcp_packet.payload(), payload);
+
+        let udp_packet = tcp_packet.convert_type(ZCPacketType::UDP);
+        assert_eq!(udp_packet.packet_type(), ZCPacketType::UDP);
+        assert_eq!(udp_packet.payload(), payload);
+    }
+
+    #[test]
+    fn test_zc_packet_convert_to_dummy_tunnel() {
+        let payload = b"to dummy";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(5, 10, PacketType::RpcReq as u8);
+
+        let dummy = packet.convert_type(ZCPacketType::DummyTunnel);
+        assert_eq!(dummy.packet_type(), ZCPacketType::DummyTunnel);
+        assert_eq!(dummy.payload(), payload);
+
+        let hdr = dummy.peer_manager_header().unwrap();
+        assert_eq!(hdr.from_peer_id.get(), 5);
+        assert_eq!(hdr.to_peer_id.get(), 10);
+    }
+
+    #[test]
+    fn test_zc_packet_payload_bytes() {
+        let payload = b"extract payload";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let bytes = packet.payload_bytes();
+        assert_eq!(&bytes[..], payload);
+    }
+
+    #[test]
+    fn test_zc_packet_into_bytes() {
+        let payload = b"freeze me";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let frozen = packet.into_bytes();
+        assert!(frozen.len() > payload.len());
+    }
+
+    #[test]
+    fn test_header_sizes_are_correct() {
+        assert_eq!(TCP_TUNNEL_HEADER_SIZE, 4);
+        assert_eq!(UDP_TUNNEL_HEADER_SIZE, 8);
+        assert_eq!(WG_TUNNEL_HEADER_SIZE, 20);
+        assert_eq!(PEER_MANAGER_HEADER_SIZE, 16);
+        assert_eq!(AES_GCM_ENCRYPTION_RESERVED, 28);
+        assert_eq!(COMPRESSOR_TAIL_SIZE, 1);
+    }
+
+    #[test]
+    fn test_zc_packet_type_offsets_tcp() {
+        let offsets = ZCPacketType::TCP.get_packet_offsets();
+        assert_eq!(offsets.tcp_tunnel_header_offset, 0);
+        assert_eq!(
+            offsets.peer_manager_header_offset,
+            TCP_TUNNEL_HEADER_SIZE
+        );
+        assert_eq!(
+            offsets.payload_offset,
+            TCP_TUNNEL_HEADER_SIZE + PEER_MANAGER_HEADER_SIZE
+        );
+    }
+
+    #[test]
+    fn test_zc_packet_type_offsets_udp() {
+        let offsets = ZCPacketType::UDP.get_packet_offsets();
+        assert_eq!(offsets.udp_tunnel_header_offset, 0);
+        assert_eq!(
+            offsets.peer_manager_header_offset,
+            UDP_TUNNEL_HEADER_SIZE
+        );
+        assert_eq!(
+            offsets.payload_offset,
+            UDP_TUNNEL_HEADER_SIZE + PEER_MANAGER_HEADER_SIZE
+        );
+    }
+
+    #[test]
+    fn test_zc_packet_type_offsets_wg() {
+        let offsets = ZCPacketType::WG.get_packet_offsets();
+        assert_eq!(offsets.wg_tunnel_header_offset, 0);
+        assert_eq!(
+            offsets.peer_manager_header_offset,
+            WG_TUNNEL_HEADER_SIZE
+        );
+        assert_eq!(
+            offsets.payload_offset,
+            WG_TUNNEL_HEADER_SIZE + PEER_MANAGER_HEADER_SIZE
+        );
+    }
+
+    #[test]
+    fn test_zc_packet_type_offsets_dummy() {
+        let offsets = ZCPacketType::DummyTunnel.get_packet_offsets();
+        assert_eq!(offsets.dummy_tunnel_header_offset, 0);
+        assert_eq!(offsets.peer_manager_header_offset, 0);
+        assert_eq!(offsets.payload_offset, PEER_MANAGER_HEADER_SIZE);
+    }
+
+    #[test]
+    fn test_zc_packet_new_for_foreign_network() {
+        let network_name = "my_network".to_string();
+        let dst_peer_id = 99u32;
+        let inner_payload = b"inner data";
+
+        let mut inner_packet = ZCPacket::new_with_payload(inner_payload);
+        inner_packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let foreign_packet =
+            ZCPacket::new_for_foreign_network(&network_name, dst_peer_id, &inner_packet);
+
+        let hdr = foreign_packet.peer_manager_header().unwrap();
+        assert_eq!(hdr.packet_type, PacketType::ForeignNetworkPacket as u8);
+
+        let fn_hdr = foreign_packet.foreign_network_hdr().unwrap();
+        assert_eq!(fn_hdr.get_dst_peer_id(), dst_peer_id);
+        assert_eq!(
+            fn_hdr.get_network_name(foreign_packet.payload()),
+            network_name
+        );
+    }
+
+    #[test]
+    fn test_zc_packet_mut_payload() {
+        let payload = b"original";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        let p = packet.mut_payload();
+        p[0] = b'X';
+        assert_eq!(packet.payload()[0], b'X');
+        assert_eq!(&packet.payload()[1..], b"riginal");
+    }
+
+    #[test]
+    fn test_zc_packet_tunnel_payload() {
+        let payload = b"tunnel test";
+        let mut packet = ZCPacket::new_with_payload(payload);
+        packet.fill_peer_manager_hdr(1, 2, PacketType::Data as u8);
+
+        let tunnel_payload = packet.tunnel_payload();
+        assert!(tunnel_payload.len() >= PEER_MANAGER_HEADER_SIZE + payload.len());
+    }
+
+    #[test]
+    fn test_zc_packet_convert_dummy_to_tcp_copies() {
+        let payload = b"dummy data";
+        let buf_size = PEER_MANAGER_HEADER_SIZE + payload.len();
+        let mut buf = BytesMut::with_capacity(buf_size);
+        unsafe { buf.set_len(buf_size) };
+        buf[PEER_MANAGER_HEADER_SIZE..].copy_from_slice(payload);
+
+        let packet = ZCPacket::new_from_buf(buf, ZCPacketType::DummyTunnel);
+        assert_eq!(packet.payload(), payload);
+
+        let tcp_packet = packet.convert_type(ZCPacketType::TCP);
+        assert_eq!(tcp_packet.packet_type(), ZCPacketType::TCP);
+        assert_eq!(tcp_packet.payload(), payload);
+    }
 }
