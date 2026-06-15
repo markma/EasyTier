@@ -439,6 +439,29 @@ pub(crate) fn setup_sokcet2(
     )
 }
 
+/// Create TCP sockets bound to each address in `bind_addrs`.
+/// Skips addresses that fail to bind, propagates socket creation errors.
+pub(crate) fn create_bound_tcp_sockets(
+    bind_addrs: &[SocketAddr],
+    dst_addr: SocketAddr,
+) -> Result<Vec<tokio::net::TcpSocket>, TunnelError> {
+    let mut sockets = Vec::new();
+    for bind_addr in bind_addrs.iter() {
+        tracing::info!(bind_addr = ?bind_addr, dst = ?dst_addr, "bind addr");
+        let socket2_socket = socket2::Socket::new(
+            socket2::Domain::for_address(dst_addr),
+            socket2::Type::STREAM,
+            Some(socket2::Protocol::TCP),
+        )?;
+        if let Err(e) = setup_sokcet2(&socket2_socket, bind_addr) {
+            tracing::error!(bind_addr = ?bind_addr, dst = ?dst_addr, "bind addr fail: {:?}", e);
+            continue;
+        }
+        sockets.push(tokio::net::TcpSocket::from_std_stream(socket2_socket.into()));
+    }
+    Ok(sockets)
+}
+
 pub fn reserve_buf(buf: &mut BytesMut, min_size: usize, max_size: usize) {
     if buf.capacity() < min_size {
         buf.reserve(max_size);

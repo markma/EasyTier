@@ -1,24 +1,21 @@
-use rand::RngCore;
-use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
-use zerocopy::{AsBytes, FromBytes, FromZeroes};
+use ring::aead::{self, LessSafeKey, UnboundKey};
 
-use super::{Encryptor, Error};
-use crate::tunnel::packet_def::ZCPacket;
+use super::{ring_aead, Encryptor, Error};
+use crate::tunnel::packet_def::{AesGcmTail, ZCPacket, AES_GCM_ENCRYPTION_RESERVED};
 
-#[repr(C, packed)]
-#[derive(AsBytes, FromBytes, FromZeroes, Clone, Debug, Default)]
-pub struct ChaCha20Poly1305Tail {
-    pub tag: [u8; 16],
-    pub nonce: [u8; 12],
-}
+// ChaCha20-Poly1305 uses the same tail layout as AES-GCM (16-byte tag + 12-byte nonce).
+pub type ChaCha20Poly1305Tail = AesGcmTail;
+pub const CHACHA20_POLY1305_ENCRYPTION_RESERVED: usize = AES_GCM_ENCRYPTION_RESERVED;
 
-pub const CHACHA20_POLY1305_ENCRYPTION_RESERVED: usize =
-    std::mem::size_of::<ChaCha20Poly1305Tail>();
-
-#[derive(Clone)]
 pub struct RingChaCha20Cipher {
     cipher: LessSafeKey,
     key: [u8; 32],
+}
+
+impl Clone for RingChaCha20Cipher {
+    fn clone(&self) -> Self {
+        Self::new(self.key)
+    }
 }
 
 impl RingChaCha20Cipher {
@@ -31,39 +28,7 @@ impl RingChaCha20Cipher {
 
 impl Encryptor for RingChaCha20Cipher {
     fn decrypt(&self, zc_packet: &mut ZCPacket) -> Result<(), Error> {
-        let pm_header = zc_packet.peer_manager_header().unwrap();
-        if !pm_header.is_encrypted() {
-            return Ok(());
-        }
-
-        let payload_len = zc_packet.payload().len();
-        if payload_len < CHACHA20_POLY1305_ENCRYPTION_RESERVED {
-            return Err(Error::PacketTooShort(zc_packet.payload().len()));
-        }
-
-        let text_and_tag_len = payload_len - CHACHA20_POLY1305_ENCRYPTION_RESERVED + 16;
-
-        let chacha20_tail = ChaCha20Poly1305Tail::ref_from_suffix(zc_packet.payload()).unwrap();
-        let nonce = Nonce::assume_unique_for_key(chacha20_tail.nonce);
-
-        let rs = self.cipher.open_in_place(
-            nonce,
-            Aad::empty(),
-            &mut zc_packet.mut_payload()[..text_and_tag_len],
-        );
-
-        if rs.is_err() {
-            return Err(Error::DecryptionFailed);
-        }
-
-        let pm_header = zc_packet.mut_peer_manager_header().unwrap();
-        pm_header.set_encrypted(false);
-        let old_len = zc_packet.buf_len();
-        zc_packet
-            .mut_inner()
-            .truncate(old_len - CHACHA20_POLY1305_ENCRYPTION_RESERVED);
-
-        Ok(())
+        ring_aead::ring_aead_decrypt(&self.cipher, zc_packet)
     }
 
     fn encrypt(&self, zc_packet: &mut ZCPacket) -> Result<(), Error> {
@@ -75,37 +40,7 @@ impl Encryptor for RingChaCha20Cipher {
         zc_packet: &mut ZCPacket,
         nonce: Option<&[u8]>,
     ) -> Result<(), Error> {
-        let pm_header = zc_packet.peer_manager_header().unwrap();
-        if pm_header.is_encrypted() {
-            tracing::warn!(?zc_packet, "packet is already encrypted");
-            return Ok(());
-        }
-
-        let mut tail = ChaCha20Poly1305Tail::default();
-        if let Some(nonce) = nonce {
-            if nonce.len() != tail.nonce.len() {
-                return Err(Error::EncryptionFailed);
-            }
-            tail.nonce.copy_from_slice(nonce);
-        } else {
-            rand::thread_rng().fill_bytes(&mut tail.nonce);
-        }
-        let nonce = Nonce::assume_unique_for_key(tail.nonce);
-
-        let rs =
-            self.cipher
-                .seal_in_place_separate_tag(nonce, Aad::empty(), zc_packet.mut_payload());
-
-        match rs {
-            Ok(tag) => {
-                tail.tag.copy_from_slice(tag.as_ref());
-                let pm_header = zc_packet.mut_peer_manager_header().unwrap();
-                pm_header.set_encrypted(true);
-                zc_packet.mut_inner().extend_from_slice(tail.as_bytes());
-                Ok(())
-            }
-            Err(_) => Err(Error::EncryptionFailed),
-        }
+        ring_aead::ring_aead_encrypt(&self.cipher, zc_packet, nonce)
     }
 }
 

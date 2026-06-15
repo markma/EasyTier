@@ -9,7 +9,10 @@ use crate::tunnel::common::setup_sokcet2;
 
 use super::{
     check_scheme_and_get_socket_addr,
-    common::{wait_for_connect_futures, FramedReader, FramedWriter, TunnelWrapper},
+    common::{
+        create_bound_tcp_sockets, wait_for_connect_futures, FramedReader, FramedWriter,
+        TunnelWrapper,
+    },
     IpVersion, Tunnel, TunnelError, TunnelListener,
 };
 
@@ -163,25 +166,9 @@ impl TcpTunnelConnector {
         addr: SocketAddr,
     ) -> Result<Box<dyn Tunnel>, super::TunnelError> {
         let futures = FuturesUnordered::new();
-
-        for bind_addr in self.bind_addrs.iter() {
-            tracing::info!(bind_addr = ?bind_addr, ?addr, "bind addr");
-
-            let socket2_socket = socket2::Socket::new(
-                socket2::Domain::for_address(addr),
-                socket2::Type::STREAM,
-                Some(socket2::Protocol::TCP),
-            )?;
-
-            if let Err(e) = setup_sokcet2(&socket2_socket, bind_addr) {
-                tracing::error!(bind_addr = ?bind_addr, ?addr, "bind addr fail: {:?}", e);
-                continue;
-            }
-
-            let socket = TcpSocket::from_std_stream(socket2_socket.into());
+        for socket in create_bound_tcp_sockets(&self.bind_addrs, addr)? {
             futures.push(socket.connect(addr));
         }
-
         let ret = wait_for_connect_futures(futures).await;
         get_tunnel_with_tcp_stream(ret?, self.addr.clone())
     }
