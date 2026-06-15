@@ -2415,6 +2415,7 @@ dependencies = [
  "mockall",
  "once_cell",
  "parking_lot",
+ "rand 0.8.5",
  "reqwest",
  "sea-orm",
  "sea-orm-migration",

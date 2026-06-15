@@ -69,12 +69,28 @@ pub struct Backend {
     db: db::Db,
 }
 
+fn validate_password_strength(password: &str) -> anyhow::Result<()> {
+    if password.len() < 8 {
+        anyhow::bail!("Password must be at least 8 characters long");
+    }
+    if password.len() > 128 {
+        anyhow::bail!("Password must not exceed 128 characters");
+    }
+    let has_letter = password.chars().any(|c| c.is_alphabetic());
+    let has_digit = password.chars().any(|c| c.is_ascii_digit());
+    if !has_letter || !has_digit {
+        anyhow::bail!("Password must contain at least one letter and one digit");
+    }
+    Ok(())
+}
+
 impl Backend {
     pub fn new(db: db::Db) -> Self {
         Self { db }
     }
 
     pub async fn register_new_user(&self, new_user: &RegisterNewUser) -> anyhow::Result<()> {
+        validate_password_strength(&new_user.credentials.password)?;
         let hashed_password = password_auth::generate_hash(new_user.credentials.password.as_str());
         let txn = self.db.orm_db().begin().await?;
 
@@ -113,6 +129,7 @@ impl Backend {
         id: <User as AuthUser>::Id,
         req: &ChangePassword,
     ) -> anyhow::Result<()> {
+        validate_password_strength(&req.new_password)?;
         let hashed_password = password_auth::generate_hash(req.new_password.as_str());
 
         use entity::users;
